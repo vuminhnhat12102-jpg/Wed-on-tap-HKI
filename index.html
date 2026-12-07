@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hệ Thống Bài Giảng & Kiểm Tra Online</title>
+  <style>
+    :root {
+      --bg: #140f0c;
+      --panel: rgba(255, 255, 255, 0.06);
+      --border: rgba(255, 255, 255, 0.14);
+      --coral: #ff7a59;
+      --pink: #ff5e8a;
+      --yellow: #fbbf24;
+      --green: #34d399;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+      background-image: radial-gradient(circle at 15% 15%, rgba(255, 122, 89, 0.16), transparent 42%),
+                        radial-gradient(circle at 85% 85%, rgba(167, 139, 250, 0.16), transparent 42%);
+    }
+    .container { max-width: 960px; margin: 0 auto; padding: 24px 16px; }
+    .glass {
+      background: var(--panel); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border); border-radius: 22px; padding: 22px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.45); margin-bottom: 20px;
+    }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .badge {
+      padding: 5px 12px; border-radius: 99px; font-size: 12px; font-weight: 600;
+      background: rgba(52, 211, 153, 0.15); color: var(--green); border: 1px solid rgba(52, 211, 153, 0.3);
+    }
+    .btn {
+      background: linear-gradient(135deg, var(--coral), var(--pink)); color: #fff; border: none;
+      padding: 10px 18px; border-radius: 12px; font-weight: 600; cursor: pointer; font-size: 14px;
+    }
+    .btn-ghost {
+      background: rgba(255,255,255,0.05); border: 1px solid var(--border); color: var(--text);
+      padding: 9px 14px; border-radius: 12px; cursor: pointer; font-size: 14px;
+    }
+    .btn-danger {
+      background: rgba(255, 94, 138, 0.18); border: 1px solid rgba(255, 94, 138, 0.4);
+      color: #fecdd3; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 12px;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; margin-top: 16px; }
+    .card-item {
+      background: rgba(255,255,255,0.04); border: 1px solid var(--border); border-radius: 16px;
+      padding: 16px; cursor: pointer; transition: 0.2s; position: relative;
+    }
+    .card-item:hover { transform: translateY(-3px); border-color: var(--coral); background: rgba(255,122,89,0.1); }
+    .card-title { font-weight: 700; font-size: 16px; color: var(--yellow); margin-bottom: 6px; }
+    .card-sub { font-size: 13px; color: var(--muted); }
+    input[type="text"], input[type="file"] {
+      width: 100%; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--border);
+      background: rgba(0,0,0,0.45); color: var(--text); margin: 8px 0 14px; font-size: 14px;
+    }
+    .hidden { display: none !important; }
+    .breadcrumb { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); margin-bottom: 12px; }
+    .breadcrumb span { cursor: pointer; color: var(--coral); font-weight: 600; }
+
+    #player-overlay {
+      position: fixed; inset: 0; background: #0f0c0a; z-index: 9999; display: flex; flex-direction: column;
+    }
+    #player-bar {
+      height: 50px; background: #1c1512; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; padding: 0 16px;
+    }
+    #lesson-frame { flex: 1; width: 100%; border: none; background: #140f0c; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="glass topbar">
+    <div>
+      <span class="badge">● Web Học Tập Trực Tuyến</span>
+      <h2 style="margin: 8px 0 2px;">Kho Bài Giảng & Đề Kiểm Tra</h2>
+      <div style="font-size:13px; color:var(--muted);">Chọn Lớp / Khóa học → Chọn Unit → Mở bài học</div>
+    </div>
+    <button class="btn" onclick="openAdmin()">+ Quản trị / Import HTML</button>
+  </div>
+
+  <div id="admin-panel" class="glass hidden">
+    <div class="topbar">
+      <h3 style="margin:0; color:var(--yellow);">Import File HTML Lên Lớp / Unit Mới</h3>
+      <button class="btn-ghost" onclick="closeAdmin()">Đóng</button>
+    </div>
+    <p style="font-size:13px; color:var(--muted);">Nhập tên Lớp và Unit (nếu trùng tên cũ, bài mới sẽ tự động xếp chung vào lớp/unit đó).</p>
+
+    <label>1. Tên Lớp / Khóa học (VD: Lớp 7, Lớp 8, Ôn Thi Python):</label>
+    <input type="text" id="inp-grade" list="grade-suggestions" placeholder="Nhập hoặc chọn tên lớp..." />
+    <datalist id="grade-suggestions"></datalist>
+
+    <label>2. Tên Unit / Buổi học (VD: Unit 4 - Food and Drink, Buổi 1):</label>
+    <input type="text" id="inp-unit" list="unit-suggestions" placeholder="Nhập hoặc chọn tên Unit/Buổi..." />
+    <datalist id="unit-suggestions"></datalist>
+
+    <label>3. Chọn các file .html bài học từ máy tính (chọn được nhiều file cùng lúc):</label>
+    <input type="file" id="inp-files" accept=".html,.htm" multiple />
+
+    <button class="btn" id="upload-btn" onclick="uploadLessons()">⬆️ Tải lên Web Online ngay</button>
+    <span id="upload-status" style="margin-left:12px; font-size:14px; color:var(--green);"></span>
+  </div>
+
+  <div class="glass">
+    <div id="breadcrumb" class="breadcrumb"></div>
+    <div id="loading-msg">⏳ Đang kết nối dữ liệu lớp học...</div>
+    <div id="main-grid" class="grid"></div>
+  </div>
+</div>
+
+<div id="player-overlay" class="hidden">
+  <div id="player-bar">
+    <strong id="player-title" style="color:var(--yellow); font-size:15px;">Đang học</strong>
+    <button class="btn" style="padding:6px 14px;" onclick="closeLesson()">✕ Thoát bài học</button>
+  </div>
+  <iframe id="lesson-frame" sandbox="allow-scripts allow-same-origin allow-forms allow-modals"></iframe>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc, query, orderBy } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyARvetG2asXYkHgJfzaVAJIa5o5G4UgI3w",
+    authDomain: "wed-bai-tap.firebaseapp.com",
+    projectId: "wed-bai-tap",
+    storageBucket: "wed-bai-tap.firebasestorage.app",
+    messagingSenderId: "683438353655",
+    appId: "1:683438353655:web:468318b8e3d59441f1b7f2",
+    measurementId: "G-EFQ1GDN69H"
+  };
+
+  const ADMIN_PASS = "123456"; // Mật khẩu giáo viên mặc định
+  let isAdminUnlocked = false;
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+  const lessonsCol = collection(db, "lessons");
+
+  let allLessons = [];
+  let currentGrade = null;
+  let currentUnit = null;
+
+  async function fetchAll() {
+    document.getElementById("loading-msg").classList.remove("hidden");
+    try {
+      const q = query(lessonsCol, orderBy("createdAt", "asc"));
+      const snap = await getDocs(q);
+      allLessons = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      updateSuggestions();
+      renderView();
+    } catch (err) {
+      document.getElementById("loading-msg").innerText = "❌ Lỗi kết nối Firebase: " + err.message;
+      console.error(err);
+    }
+  }
+
+  function updateSuggestions() {
+    const grades = [...new Set(allLessons.map(x => x.grade))];
+    const units = [...new Set(allLessons.map(x => x.unit))];
+    document.getElementById("grade-suggestions").innerHTML = grades.map(g => `<option value="${g}">`).join("");
+    document.getElementById("unit-suggestions").innerHTML = units.map(u => `<option value="${u}">`).join("");
+  }
+
+  window.renderView = function() {
+    document.getElementById("loading-msg").classList.add("hidden");
+    const grid = document.getElementById("main-grid");
+    const bc = document.getElementById("breadcrumb");
+    grid.innerHTML = "";
+
+    if (!currentGrade) {
+      bc.innerHTML = `<strong>Tất cả Lớp / Khóa học</strong>`;
+      const grades = [...new Set(allLessons.map(x => x.grade))];
+      if (grades.length === 0) {
+        grid.innerHTML = `<p style="color:var(--muted);">Chưa có lớp học nào. Bấm nút "+ Quản trị / Import HTML" ở góc trên để thêm bài đầu tiên.</p>`;
+        return;
+      }
+      grades.forEach(g => {
+        const countUnits = new Set(allLessons.filter(x => x.grade === g).map(x => x.unit)).size;
+        const countFiles = allLessons.filter(x => x.grade === g).length;
+        const div = document.createElement("div");
+        div.className = "card-item";
+        div.innerHTML = `<div class="card-title">📁 ${g}</div><div class="card-sub">${countUnits} Unit • ${countFiles} bài học</div>`;
+        div.onclick = () => { currentGrade = g; renderView(); };
+        grid.appendChild(div);
+      });
+      return;
+    }
+
+    if (currentGrade && !currentUnit) {
+      bc.innerHTML = `<span onclick="resetToGrades()">← Tất cả Lớp</span> / <strong>${currentGrade}</strong>`;
+      const units = [...new Set(allLessons.filter(x => x.grade === currentGrade).map(x => x.unit))];
+      units.forEach(u => {
+        const countFiles = allLessons.filter(x => x.grade === currentGrade && x.unit === u).length;
+        const div = document.createElement("div");
+        div.className = "card-item";
+        div.innerHTML = `<div class="card-title">📂 ${u}</div><div class="card-sub">${countFiles} bài học / đề kiểm tra</div>`;
+        div.onclick = () => { currentUnit = u; renderView(); };
+        grid.appendChild(div);
+      });
+      return;
+    }
+
+    bc.innerHTML = `<span onclick="resetToGrades()">Tất cả Lớp</span> / <span onclick="resetToUnits()">${currentGrade}</span> / <strong>${currentUnit}</strong>`;
+    const files = allLessons.filter(x => x.grade === currentGrade && x.unit === currentUnit);
+    files.forEach(item => {
+      const div = document.createElement("div");
+      div.className = "card-item";
+      div.innerHTML = `
+        <div class="card-title">📄 ${item.title}</div>
+        <div class="card-sub">Bấm để mở bài học</div>
+        ${isAdminUnlocked ? `<button class="btn-danger" style="margin-top:10px;" onclick="deleteLesson(event, '${item.id}')">Xóa bài này</button>` : ""}
+      `;
+      div.onclick = () => openLesson(item);
+      grid.appendChild(div);
+    });
+  };
+
+  window.resetToGrades = () => { currentGrade = null; currentUnit = null; renderView(); };
+  window.resetToUnits = () => { currentUnit = null; renderView(); };
+
+  window.openLesson = (item) => {
+    document.getElementById("player-title").innerText = `${item.grade} - ${item.unit} | ${item.title}`;
+    const frame = document.getElementById("lesson-frame");
+    frame.srcdoc = item.htmlContent;
+    document.getElementById("player-overlay").classList.remove("hidden");
+  };
+
+  window.closeLesson = () => {
+    document.getElementById("player-overlay").classList.add("hidden");
+    document.getElementById("lesson-frame").srcdoc = "";
+  };
+
+  window.openAdmin = () => {
+    if (!isAdminUnlocked) {
+      const pass = prompt("Nhập mật khẩu giáo viên để Import bài:");
+      if (pass !== ADMIN_PASS) { alert("Sai mật khẩu!"); return; }
+      isAdminUnlocked = true;
+      renderView();
+    }
+    document.getElementById("admin-panel").classList.remove("hidden");
+  };
+
+  window.closeAdmin = () => document.getElementById("admin-panel").classList.add("hidden");
+
+  window.uploadLessons = async () => {
+    const grade = document.getElementById("inp-grade").value.trim();
+    const unit = document.getElementById("inp-unit").value.trim();
+    const fileInput = document.getElementById("inp-files");
+    const status = document.getElementById("upload-status");
+
+    if (!grade || !unit || fileInput.files.length === 0) {
+      alert("Vui lòng nhập tên Lớp, tên Unit và chọn ít nhất 1 file .html!");
+      return;
+    }
+
+    const btn = document.getElementById("upload-btn");
+    btn.disabled = true;
+    status.innerText = "⏳ Đang tải bài lên...";
+
+    try {
+      for (const file of fileInput.files) {
+        const htmlContent = await file.text();
+        const cleanTitle = file.name.replace(/\.html?$/i, "");
+        await addDoc(lessonsCol, {
+          grade,
+          unit,
+          title: cleanTitle,
+          htmlContent,
+          createdAt: Date.now()
+        });
+      }
+      status.innerText = `✅ Đã Import thành công ${fileInput.files.length} bài!`;
+      fileInput.value = "";
+      await fetchAll();
+    } catch (err) {
+      alert("Lỗi khi tải lên: " + err.message);
+      status.innerText = "";
+    }
+    btn.disabled = false;
+  };
+
+  window.deleteLesson = async (e, id) => {
+    e.stopPropagation();
+    if (!confirm("Bạn chắc chắn muốn xóa bài này khỏi web online?")) return;
+    await deleteDoc(doc(db, "lessons", id));
+    await fetchAll();
+  };
+
+  fetchAll();
+</script>
+</body>
+</html>
