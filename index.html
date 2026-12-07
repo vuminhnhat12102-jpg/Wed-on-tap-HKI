@@ -119,27 +119,12 @@
   <iframe id="lesson-frame" sandbox="allow-scripts allow-same-origin allow-forms allow-modals"></iframe>
 </div>
 
-<script type="module">
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-  import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc, query, orderBy } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+<script>
+  const PROJECT_ID = "wed-bai-tap";
+  const BASE_URL = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/lessons`;
+  const ADMIN_PASS = "123456";
 
-  const firebaseConfig = {
-    apiKey: "AIzaSyARvetG2asXYkHgJfzaVAJIa5o5G4UgI3w",
-    authDomain: "wed-bai-tap.firebaseapp.com",
-    projectId: "wed-bai-tap",
-    storageBucket: "wed-bai-tap.firebasestorage.app",
-    messagingSenderId: "683438353655",
-    appId: "1:683438353655:web:468318b8e3d59441f1b7f2",
-    measurementId: "G-EFQ1GDN69H"
-  };
-
-  const ADMIN_PASS = "123456"; // Mật khẩu giáo viên mặc định
   let isAdminUnlocked = false;
-
-  const app = initializeApp(firebaseConfig);
-  const db = getFirestore(app);
-  const lessonsCol = collection(db, "lessons");
-
   let allLessons = [];
   let currentGrade = null;
   let currentUnit = null;
@@ -147,14 +132,26 @@
   async function fetchAll() {
     document.getElementById("loading-msg").classList.remove("hidden");
     try {
-      const q = query(lessonsCol, orderBy("createdAt", "asc"));
-      const snap = await getDocs(q);
-      allLessons = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const res = await fetch(`${BASE_URL}?pageSize=300`);
+      if (!res.ok) throw new Error(`HTTP ${res.status} - Kiểm tra lại mục Security/Rules trên Firebase`);
+      const data = await res.json();
+      const docs = data.documents || [];
+      allLessons = docs.map(d => {
+        const f = d.fields || {};
+        return {
+          docPath: d.name,
+          grade: f.grade?.stringValue || "Chưa phân loại",
+          unit: f.unit?.stringValue || "Chung",
+          title: f.title?.stringValue || "Bài học",
+          htmlContent: f.htmlContent?.stringValue || "",
+          createdAt: Number(f.createdAt?.integerValue || 0)
+        };
+      }).sort((a, b) => a.createdAt - b.createdAt);
+
       updateSuggestions();
       renderView();
     } catch (err) {
-      document.getElementById("loading-msg").innerText = "❌ Lỗi kết nối Firebase: " + err.message;
-      console.error(err);
+      document.getElementById("loading-msg").innerText = "❌ Lỗi tải dữ liệu: " + err.message;
     }
   }
 
@@ -165,7 +162,7 @@
     document.getElementById("unit-suggestions").innerHTML = units.map(u => `<option value="${u}">`).join("");
   }
 
-  window.renderView = function() {
+  function renderView() {
     document.getElementById("loading-msg").classList.add("hidden");
     const grid = document.getElementById("main-grid");
     const bc = document.getElementById("breadcrumb");
@@ -212,29 +209,28 @@
       div.innerHTML = `
         <div class="card-title">📄 ${item.title}</div>
         <div class="card-sub">Bấm để mở bài học</div>
-        ${isAdminUnlocked ? `<button class="btn-danger" style="margin-top:10px;" onclick="deleteLesson(event, '${item.id}')">Xóa bài này</button>` : ""}
+        ${isAdminUnlocked ? `<button class="btn-danger" style="margin-top:10px;" onclick="deleteLesson(event, '${item.docPath}')">Xóa bài này</button>` : ""}
       `;
       div.onclick = () => openLesson(item);
       grid.appendChild(div);
     });
-  };
+  }
 
-  window.resetToGrades = () => { currentGrade = null; currentUnit = null; renderView(); };
-  window.resetToUnits = () => { currentUnit = null; renderView(); };
+  function resetToGrades() { currentGrade = null; currentUnit = null; renderView(); }
+  function resetToUnits() { currentUnit = null; renderView(); }
 
-  window.openLesson = (item) => {
+  function openLesson(item) {
     document.getElementById("player-title").innerText = `${item.grade} - ${item.unit} | ${item.title}`;
-    const frame = document.getElementById("lesson-frame");
-    frame.srcdoc = item.htmlContent;
+    document.getElementById("lesson-frame").srcdoc = item.htmlContent;
     document.getElementById("player-overlay").classList.remove("hidden");
-  };
+  }
 
-  window.closeLesson = () => {
+  function closeLesson() {
     document.getElementById("player-overlay").classList.add("hidden");
     document.getElementById("lesson-frame").srcdoc = "";
-  };
+  }
 
-  window.openAdmin = () => {
+  function openAdmin() {
     if (!isAdminUnlocked) {
       const pass = prompt("Nhập mật khẩu giáo viên để Import bài:");
       if (pass !== ADMIN_PASS) { alert("Sai mật khẩu!"); return; }
@@ -242,11 +238,11 @@
       renderView();
     }
     document.getElementById("admin-panel").classList.remove("hidden");
-  };
+  }
 
-  window.closeAdmin = () => document.getElementById("admin-panel").classList.add("hidden");
+  function closeAdmin() { document.getElementById("admin-panel").classList.add("hidden"); }
 
-  window.uploadLessons = async () => {
+  async function uploadLessons() {
     const grade = document.getElementById("inp-grade").value.trim();
     const unit = document.getElementById("inp-unit").value.trim();
     const fileInput = document.getElementById("inp-files");
@@ -259,36 +255,50 @@
 
     const btn = document.getElementById("upload-btn");
     btn.disabled = true;
-    status.innerText = "⏳ Đang tải bài lên...";
+    status.innerText = "⏳ Đang gửi dữ liệu...";
 
     try {
       for (const file of fileInput.files) {
+        if (file.size > 950000) {
+          throw new Error(`File "${file.name}" nặng ${(file.size / 1024 / 1024).toFixed(2)}MB (vượt giới hạn 0.95MB).`);
+        }
         const htmlContent = await file.text();
         const cleanTitle = file.name.replace(/\.html?$/i, "");
-        await addDoc(lessonsCol, {
-          grade,
-          unit,
-          title: cleanTitle,
-          htmlContent,
-          createdAt: Date.now()
+        const payload = {
+          fields: {
+            grade: { stringValue: grade },
+            unit: { stringValue: unit },
+            title: { stringValue: cleanTitle },
+            htmlContent: { stringValue: htmlContent },
+            createdAt: { integerValue: String(Date.now()) }
+          }
+        };
+        const res = await fetch(BASE_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
         });
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error(`Máy chủ từ chối (${res.status}): ${errText}`);
+        }
       }
       status.innerText = `✅ Đã Import thành công ${fileInput.files.length} bài!`;
       fileInput.value = "";
       await fetchAll();
     } catch (err) {
-      alert("Lỗi khi tải lên: " + err.message);
+      alert("Lỗi: " + err.message);
       status.innerText = "";
     }
     btn.disabled = false;
-  };
+  }
 
-  window.deleteLesson = async (e, id) => {
+  async function deleteLesson(e, docPath) {
     e.stopPropagation();
     if (!confirm("Bạn chắc chắn muốn xóa bài này khỏi web online?")) return;
-    await deleteDoc(doc(db, "lessons", id));
+    await fetch(`https://firestore.googleapis.com/v1/${docPath}`, { method: "DELETE" });
     await fetchAll();
-  };
+  }
 
   fetchAll();
 </script>
